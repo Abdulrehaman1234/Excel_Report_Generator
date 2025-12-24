@@ -1,0 +1,121 @@
+import pandas as pd
+import matplotlib.pyplot as plt
+from openpyxl import load_workbook
+from openpyxl.styles import Font, PatternFill, Alignment
+from tkinter import filedialog, messagebox, StringVar
+from ttkbootstrap import Style
+from ttkbootstrap.constants import *
+from ttkbootstrap.dialogs import Messagebox
+from ttkbootstrap.scrolled import ScrolledText
+from tkinter import ttk
+import os
+from PIL import ImageTk, Image
+
+class ExcelReportApp:
+    def __init__(self, root):
+        self.root = root
+        self.root.title("Excel Report Generator")
+        self.root.geometry("900x600")
+        self.root.resizable(False, False)
+        style = Style("flatly")
+
+        self.file_path = StringVar()
+
+        # ----- Header -----
+        header = ttk.Label(root, text="📊 Excel Report Generator", font=("Segoe UI", 20, "bold"))
+        header.pack(pady=10)
+
+        # ----- File Upload Frame -----
+        frame = ttk.Frame(root, padding=10)
+        frame.pack(pady=10)
+
+        ttk.Button(frame, text="Browse CSV File", bootstyle="primary", command=self.load_csv).grid(row=0, column=0, padx=5)
+        ttk.Entry(frame, textvariable=self.file_path, width=60).grid(row=0, column=1, padx=5)
+        ttk.Button(frame, text="Generate Report", bootstyle="success", command=self.generate_report).grid(row=0, column=2, padx=5)
+
+        # ----- Data Preview Section -----
+        ttk.Label(root, text="📄 Data Preview", font=("Segoe UI", 12, "bold")).pack(pady=(20, 5))
+        self.preview = ScrolledText(root, height=10, width=100)
+        self.preview.pack()
+
+        # ----- Chart Frame -----
+        self.chart_label = ttk.Label(root, text="📊 Chart Preview", font=("Segoe UI", 12, "bold"))
+        self.chart_label.pack(pady=(20, 5))
+        self.chart_canvas = ttk.Label(root)
+        self.chart_canvas.pack()
+
+        # ----- Footer -----
+        ttk.Label(root, text="Developed with ❤️ using Python, pandas & openpyxl", font=("Arial", 9)).pack(side="bottom", pady=5)
+
+    def load_csv(self):
+        file_path = filedialog.askopenfilename(filetypes=[("CSV Files", "*.csv")])
+        if not file_path:
+            return
+        self.file_path.set(file_path)
+        try:
+            self.df = pd.read_csv(file_path)
+            self.preview.delete("1.0", "end")
+            self.preview.insert("end", self.df.head().to_string(index=False))
+            Messagebox.show_info("CSV loaded successfully!", "Success")
+        except Exception as e:
+            Messagebox.show_error(f"Error loading file: {e}", "Error")
+
+    def generate_report(self):
+        if not hasattr(self, 'df'):
+            Messagebox.show_warning("Please load a CSV file first.", "Warning")
+            return
+
+        try:
+            df = self.df
+            stats = df.describe(include='all')
+            if {'Region', 'Product', 'Sales'}.issubset(df.columns):
+                pivot = pd.pivot_table(df, values='Sales', index='Region', columns='Product', aggfunc='sum', fill_value=0)
+            else:
+                pivot = pd.DataFrame()
+
+            # ----- Chart -----
+            if 'Sales' in df.columns and 'Region' in df.columns:
+                plt.figure(figsize=(5, 3))
+                df.groupby('Region')['Sales'].sum().plot(kind='bar', color='#4E79A7')
+                plt.title("Sales by Region")
+                plt.tight_layout()
+                chart_path = "sales_chart.png"
+                plt.savefig(chart_path)
+                plt.close()
+                self.display_chart(chart_path)
+
+            # ----- Excel Export -----
+            save_path = filedialog.asksaveasfilename(defaultextension=".xlsx", filetypes=[("Excel Files", "*.xlsx")])
+            if not save_path:
+                return
+
+            with pd.ExcelWriter(save_path, engine='openpyxl') as writer:
+                df.to_excel(writer, sheet_name='Raw Data', index=False)
+                stats.to_excel(writer, sheet_name='Summary Stats')
+                pivot.to_excel(writer, sheet_name='Pivot Table')
+
+            wb = load_workbook(save_path)
+            ws = wb['Raw Data']
+            for cell in ws[1]:
+                cell.font = Font(bold=True, color="FFFFFF")
+                cell.fill = PatternFill("solid", fgColor="4F81BD")
+                cell.alignment = Alignment(horizontal='center')
+            wb.save(save_path)
+
+            Messagebox.show_info(f"Report generated successfully!\nSaved at:\n{save_path}", "Success")
+
+        except Exception as e:
+            Messagebox.show_error(f"Error generating report: {e}", "Error")
+
+    def display_chart(self, path):
+        img = Image.open(path)
+        img = img.resize((500, 300))
+        self.chart_img = ImageTk.PhotoImage(img)
+        self.chart_canvas.config(image=self.chart_img)
+
+
+if __name__ == "__main__":
+    from tkinter import Tk
+    root = Tk()
+    app = ExcelReportApp(root)
+    root.mainloop()
